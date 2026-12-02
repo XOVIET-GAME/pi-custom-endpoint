@@ -187,6 +187,18 @@ normal Pi continues to use `models.json`.
 
 Saving YAML rewrites its formatting and does not preserve comments.
 
+## Test loading on old and new OMP
+
+On Linux x86_64 with `python3`, `npm`, `curl` and Bubblewrap (`bwrap`), run from the repository root:
+
+```bash
+python3 -I tests/omp_compat.py
+```
+
+No OMP installation or binary paths are needed. The script downloads OMP 19.1.0 and 19.4.1, verifies their SHA-256 checksums, and loads the checkout's `index.ts` in each version. It checks the registered slash commands and prints `PASS` for each version that registers `/endpoint-custom`. This test does not open the menu or call a model API.
+
+The script uses separate temporary homes, leaves your installed OMP and `~/.omp` alone, and removes its downloads when it exits.
+
 ## Files
 
 - `index.ts` — extension entry point

@@ -52,17 +52,14 @@
     ]
   },
   "dependencies": {
+    "cli-truncate": "^5.2.0",
     "yaml": "^2.9.0"
   },
   "peerDependencies": {
-    "@mariozechner/pi-coding-agent": "*",
-    "@mariozechner/pi-tui": "*"
+    "@mariozechner/pi-coding-agent": "*"
   },
   "peerDependenciesMeta": {
     "@mariozechner/pi-coding-agent": {
-      "optional": true
-    },
-    "@mariozechner/pi-tui": {
       "optional": true
     }
   },

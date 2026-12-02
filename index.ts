@@ -1,6 +1,6 @@
 import * as CodingAgent from "@mariozechner/pi-coding-agent";
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
-import { Key, matchesKey, truncateToWidth } from "@mariozechner/pi-tui";
+import truncateToWidth from "cli-truncate";
 import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -234,6 +234,33 @@ function normalizeSelectItems(items: Array<string | SelectItem>): SelectItem[] {
 	return items.map((item) => (typeof item === "string" ? { value: item, label: item } : item));
 }
 
+type PickerKey = "up" | "down" | "enter" | "escape" | "backspace" | "space";
+
+function pickerKey(data: string): PickerKey | undefined {
+	switch (data) {
+		case "\x1b[A": case "\x1bOA": return "up";
+		case "\x1b[B": case "\x1bOB": return "down";
+		case "\r": case "\n": case "\x1bOM": return "enter";
+		case "\x1b": return "escape";
+		case "\x7f": case "\b": return "backspace";
+		case " ": return "space";
+	}
+
+	// Both versions of ctx.ui.custom forward raw input, including Kitty CSI sequences.
+	// Accept unmodified presses/repeats, not modified keys or release events.
+	const arrow = /^\x1b\[(?:1(?:;1(?::[12])?)?)?([AB])$/.exec(data);
+	if (arrow) return arrow[1] === "A" ? "up" : "down";
+	const codepoint = /^\x1b\[(\d+)(?:;1(?::[12])?)?u$/.exec(data);
+	switch (codepoint?.[1]) {
+		case "13": case "57414": return "enter";
+		case "27": return "escape";
+		case "8": case "127": return "backspace";
+		case "32": return "space";
+		case "57407": case "57419": return "up";
+		case "57401": case "57420": return "down";
+	}
+}
+
 async function selectOne(
 	ctx: CommandContext,
 	title: string,
@@ -247,6 +274,7 @@ async function selectOne(
 		let cursor = Math.max(0, Math.min(options?.initialIndex ?? 0, normalizedItems.length - 1));
 		let query = "";
 		let cachedLines: string[] | undefined;
+		let cachedWidth: number;
 		const maxVisible = 12;
 
 		function getVisibleItems() {
@@ -268,7 +296,7 @@ async function selectOne(
 
 		return {
 			render(width: number) {
-				if (cachedLines) return cachedLines;
+				if (cachedLines && cachedWidth === width) return cachedLines;
 
 				const visibleItems = getVisibleItems();
 				const safeWidth = Math.max(10, width);
@@ -311,6 +339,7 @@ async function selectOne(
 				add(theme.fg("dim", " Type to search • ↑↓ move (wraps) • enter confirm • backspace delete • esc cancel"));
 				add(border);
 
+				cachedWidth = width;
 				cachedLines = lines;
 				return lines;
 			},
@@ -319,36 +348,38 @@ async function selectOne(
 			},
 			handleInput(data: string) {
 				const visibleItems = getVisibleItems();
-				if (matchesKey(data, Key.up)) {
+				const key = pickerKey(data);
+				if (key === "up") {
 					if (visibleItems.length === 0) return;
 					cursor = cursor === 0 ? visibleItems.length - 1 : cursor - 1;
 					refresh();
 					return;
 				}
-				if (matchesKey(data, Key.down)) {
+				if (key === "down") {
 					if (visibleItems.length === 0) return;
 					cursor = cursor === visibleItems.length - 1 ? 0 : cursor + 1;
 					refresh();
 					return;
 				}
-				if (matchesKey(data, Key.enter)) {
+				if (key === "enter") {
 					const item = visibleItems[cursor];
 					done(item?.value ?? null);
 					return;
 				}
-				if (matchesKey(data, Key.escape)) {
+				if (key === "escape") {
 					done(null);
 					return;
 				}
-				if (data === "\u007f" || data === "\b") {
+				if (key === "backspace") {
 					if (query.length > 0) {
 						query = query.slice(0, -1);
 						refresh();
 					}
 					return;
 				}
-				if (data >= " " && data !== "\u001b" && data !== "\r" && data !== "\n") {
-					query += data;
+				const text = key === "space" ? " " : data;
+				if (text >= " ") {
+					query += text;
 					cursor = 0;
 					refresh();
 				}
@@ -367,6 +398,7 @@ async function pickMany(
 		let query = "";
 		const selected = new Set<string>();
 		let cachedLines: string[] | undefined;
+		let cachedWidth: number;
 		const maxVisible = 12;
 
 		function getVisibleItems() {
@@ -388,7 +420,7 @@ async function pickMany(
 
 		return {
 			render(width: number) {
-				if (cachedLines) return cachedLines;
+				if (cachedLines && cachedWidth === width) return cachedLines;
 
 				const visibleItems = getVisibleItems();
 				const safeWidth = Math.max(10, width);
@@ -434,6 +466,7 @@ async function pickMany(
 				}
 				add(border);
 
+				cachedWidth = width;
 				cachedLines = lines;
 				return lines;
 			},
@@ -442,19 +475,20 @@ async function pickMany(
 			},
 			handleInput(data: string) {
 				const visibleItems = getVisibleItems();
-				if (matchesKey(data, Key.up)) {
+				const key = pickerKey(data);
+				if (key === "up") {
 					if (visibleItems.length === 0) return;
 					cursor = cursor === 0 ? visibleItems.length - 1 : cursor - 1;
 					refresh();
 					return;
 				}
-				if (matchesKey(data, Key.down)) {
+				if (key === "down") {
 					if (visibleItems.length === 0) return;
 					cursor = cursor === visibleItems.length - 1 ? 0 : cursor + 1;
 					refresh();
 					return;
 				}
-				if (data === " ") {
+				if (key === "space") {
 					const value = visibleItems[cursor]?.value;
 					if (!value) return;
 					if (selected.has(value)) selected.delete(value);
@@ -462,23 +496,24 @@ async function pickMany(
 					refresh();
 					return;
 				}
-				if (matchesKey(data, Key.enter)) {
+				if (key === "enter") {
 					if (selected.size > 0) done(Array.from(selected));
 					return;
 				}
-				if (matchesKey(data, Key.escape)) {
+				if (key === "escape") {
 					done(null);
 					return;
 				}
-				if (data === "\u007f" || data === "\b") {
+				if (key === "backspace") {
 					if (query.length > 0) {
 						query = query.slice(0, -1);
 						refresh();
 					}
 					return;
 				}
-				if (data >= " " && data !== "\u001b" && data !== "\r" && data !== "\n") {
-					query += data;
+				const text = key === "space" ? " " : data;
+				if (text >= " ") {
+					query += text;
 					cursor = 0;
 					refresh();
 				}
